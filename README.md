@@ -1,4 +1,4 @@
-# Wakfu Meter
+# Waktools
 
 Overlay transparent, toujours au premier plan, qui affiche pendant un combat Wakfu les **dégâts infligés**, **dégâts reçus**,
 **soins** et **armure** de chaque joueur du groupe, avec le portrait de sa classe.
@@ -10,10 +10,10 @@ sur Internet (sauf pour vérifier les mises à jour sur cette page) et ne prése
 
 ## Installation
 
-1. Télécharge `Wakfu-Meter-Setup-x.y.z.exe` dans la dernière version de la page **Releases** (à droite sur GitHub).
+1. Télécharge `Waktools-Setup-x.y.z.exe` dans la dernière version de la page **Releases** (à droite sur GitHub).
 2. Lance-le. Windows peut afficher « Windows a protégé votre ordinateur » (l'application n'est pas signée, un certificat
    coûte cher) : clique sur **Informations complémentaires** puis **Exécuter quand même**.
-3. L'overlay s'ouvre ; il se lance ensuite depuis le menu Démarrer (« Wakfu Meter »).
+3. L'overlay s'ouvre ; il se lance ensuite depuis le menu Démarrer (« Waktools »).
 
 Les **mises à jour sont automatiques** : à chaque lancement, l'application vérifie s'il existe une nouvelle version, la
 télécharge en arrière-plan et l'installe à la fermeture.

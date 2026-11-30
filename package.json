@@ -1,7 +1,7 @@
 {
   "name": "wakfu-meter",
-  "productName": "Wakfu Meter",
-  "version": "0.2.4",
+  "productName": "Waktools",
+  "version": "0.2.5",
   "description": "Overlay transparent affichant les dégâts, soins et armure par combattant à partir du log de chat de Wakfu.",
   "main": "main.js",
   "private": true,
@@ -25,12 +25,13 @@
   },
   "build": {
     "appId": "io.github.wakfumeter",
-    "productName": "Wakfu Meter",
+    "productName": "Waktools",
     "files": [
       "main.js",
       "preload.js",
       "src/**",
-      "renderer/**"
+      "renderer/**",
+      "build/icon.png"
     ],
     "win": {
       "target": "nsis",
@@ -39,7 +40,7 @@
     "nsis": {
       "oneClick": true,
       "perMachine": false,
-      "artifactName": "Wakfu-Meter-Setup-${version}.${ext}"
+      "artifactName": "Waktools-Setup-${version}.${ext}"
     },
     "publish": {
       "provider": "github",

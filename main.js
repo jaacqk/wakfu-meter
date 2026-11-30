@@ -3,7 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
-const { app, BrowserWindow, ipcMain, nativeImage, globalShortcut, clipboard, screen, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, nativeImage, globalShortcut, clipboard, screen, dialog, Tray, Menu } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const { FightTracker } = require('./src/parser');
 const { SessionStats } = require('./src/session');
@@ -11,6 +11,9 @@ const { tailLines } = require('./src/tail');
 const { loadPortraits } = require('./src/portraits');
 const { CLASSES } = require('./src/classes');
 const { findWakfuFiles, searchRoots } = require('./src/logpath');
+const { startHelper } = require('./src/winhelper');
+const { ChatHistory } = require('./src/chatcopy');
+const { colorId, readChatColors } = require('./src/chatcolors');
 
 // Default locations (Ankama launcher), used when nothing better is found.
 const DEFAULT_LOG = path.join(app.getPath('appData'), 'zaap', 'gamesLogs', 'wakfu', 'logs', 'wakfu_chat.log');
@@ -23,6 +26,21 @@ const SHORTCUTS = {
   'Control+Alt+T': 'next-tab',
   'Control+Alt+R': 'reset',
 };
+
+// The app was called "Wakfu Meter": its data folder (settings, challenges,
+// position, the page's storage) is taken over by the new name, then removed.
+// Electron has already created the new folder, nearly empty, at this point.
+(function takeOverOldData() {
+  const dir = app.getPath('userData');
+  const old = path.join(app.getPath('appData'), 'Wakfu Meter');
+  if (!fs.existsSync(old)) return;
+  try {
+    for (const f of fs.readdirSync(old)) {
+      if (f.endsWith('.json') || f === 'Local Storage') fs.cpSync(path.join(old, f), path.join(dir, f), { recursive: true });
+    }
+    fs.rmSync(old, { recursive: true, force: true });
+  } catch {} // old app still running: tried again at the next launch
+})();
 
 // Small JSON files in the app's data folder.
 function readJson(name, fallback) {
@@ -42,11 +60,13 @@ let win;
 let status = null;
 let portraits = {};
 let live = false; // false while the logs already on disk are being read at launch
-const settings = { launchWithWakfu: false, ...readJson('settings.json', {}) };
+const settings = { launchWithWakfu: false, hideOutOfCombat: false, hideInBackground: false, ...readJson('settings.json', {}) };
+const BOOLEAN_SETTINGS = ['launchWithWakfu', 'hideOutOfCombat', 'hideInBackground'];
 // name -> { won, lost, by: { player: failures } }, kept across sessions
 const challenges = readJson('challenges.json', {});
 const tracker = new FightTracker();
 const session = new SessionStats();
+const chat = new ChatHistory();
 tracker.onChallenge = (name, won, culprit) => {
   if (!live) return; // old log lines must not be counted again at each launch
   const c = (challenges[name] ||= { won: 0, lost: 0 });
@@ -60,8 +80,14 @@ tracker.onChallenge = (name, won, culprit) => {
 };
 
 // Everything the overlay shows.
+// Players' messages listed in the chat tab, in their channel's colour in the game.
+const CHAT_SHOWN = 40;
+let chatColors = {};
+function chatView() {
+  return chat.recent(CHAT_SHOWN).map((m) => ({ ...m, color: chatColors[colorId(m.channel)] || null }));
+}
 function view() {
-  return { fight: tracker.snapshot(), cumul: tracker.cumulSnapshot(), session: session.snapshot(), challenges };
+  return { fight: tracker.snapshot(), cumul: tracker.cumulSnapshot(), session: session.snapshot(), challenges, chat: chatView() };
 }
 
 function send(channel, data) {
@@ -143,12 +169,31 @@ function createWindow(show) {
   });
 }
 
+function toggleVisible() {
+  if (win.isVisible()) win.hide();
+  else win.showInactive();
+}
+
+// Icon next to the clock: brings back the overlay once reduced.
+let tray = null;
+function createTray() {
+  tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'build', 'icon.png')).resize({ width: 16, height: 16 }));
+  tray.setToolTip('Waktools');
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: 'Afficher / masquer (Ctrl+Alt+W)', click: toggleVisible },
+      { type: 'separator' },
+      { label: 'Quitter', click: () => app.quit() },
+    ])
+  );
+  tray.on('click', toggleVisible);
+}
+
 function registerShortcuts() {
   for (const [accelerator, command] of Object.entries(SHORTCUTS)) {
     const ok = globalShortcut.register(accelerator, () => {
       if (command === 'toggle-visible') {
-        if (win.isVisible()) win.hide();
-        else win.showInactive();
+        toggleVisible();
       } else {
         send('command', command);
       }
@@ -188,6 +233,57 @@ async function watchWakfu() {
   setTimeout(watchWakfu, 5000);
 }
 
+// --- Auto-hide (optional): out of combat, and/or while another app than
+// Wakfu is in front. Applied on changes only, so Ctrl+Alt+W still shows or
+// hides the overlay by hand in between.
+const AFTER_FIGHT = 30 * 1000; // time to read the results of a fight
+let fightOn = false;
+let wakfuInFront = true;
+let afterFight = null;
+
+function autoVisibility() {
+  if (!win || win.isDestroyed()) return;
+  const show = (!settings.hideOutOfCombat || fightOn) && (!settings.hideInBackground || wakfuInFront);
+  if (show && !win.isVisible()) win.showInactive();
+  if (!show && win.isVisible()) win.hide();
+}
+
+// apply = false while reading the old logs at launch: only remember the state.
+function trackFight(apply) {
+  const on = !!tracker.fight && !tracker.ended;
+  if (on === fightOn) return;
+  fightOn = on;
+  clearTimeout(afterFight);
+  if (!apply) return;
+  if (on) autoVisibility();
+  // not while the overlay is in use (e.g. reading a player's detail)
+  else afterFight = setTimeout(() => win?.isFocused() || autoVisibility(), AFTER_FIGHT);
+}
+
+// The Windows helper tells which window is in front, for "hide when Wakfu is
+// in the background"; it runs only while that option is on.
+let helper = null;
+function updateHelper() {
+  if (helper && !settings.hideInBackground) {
+    helper.stop();
+    helper = null;
+  }
+  if (!settings.hideInBackground || helper) return;
+  helper = startHelper(app.getPath('userData'), {
+    onForeground({ pid, title }) {
+      // The overlay itself (clicked, or one of its dialogs) counts as the game.
+      const front = /- WAKFU$/.test(title) || pid === process.pid;
+      if (front === wakfuInFront) return;
+      wakfuInFront = front;
+      autoVisibility();
+    },
+    onExit() {
+      helper = null;
+      wakfuInFront = true;
+    },
+  });
+}
+
 // One overlay at a time: launching it again just shows the running one.
 if (!app.requestSingleInstanceLock()) app.exit(0);
 app.on('second-instance', () => win?.showInactive());
@@ -199,6 +295,14 @@ function setStatus(s) {
 
 // Reads the chat log (and the technical log next to it) as it grows.
 function follow(chatLog) {
+  chatColors = readChatColors(path.dirname(chatLog));
+  // The game moves its log to .1, .2 every ~1 MB (often, during fights): the
+  // chat messages still on screen may be in those older files.
+  for (const old of [`${chatLog}.2`, `${chatLog}.1`]) {
+    try {
+      for (const line of fs.readFileSync(old, 'utf8').split(/\r?\n/)) chat.feed(line);
+    } catch {}
+  }
   tailLines(
     chatLog,
     (lines) => {
@@ -206,6 +310,7 @@ function follow(chatLog) {
       for (const line of lines) {
         changed = tracker.feed(line) || changed;
         changed = session.feed(line) || changed;
+        changed = chat.feed(line) || changed;
       }
       // The cumul and the session start at launch, not with the old fights
       // already in the log; only a fight still going on is shown.
@@ -214,8 +319,9 @@ function follow(chatLog) {
         tracker.forgetPast(now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds());
         tracker.resetCumul();
         session.reset();
-        live = true;
       }
+      trackFight(live);
+      live = true;
       if (changed) send('fight', view());
     },
     setStatus
@@ -242,8 +348,10 @@ function waitForLog(chatLog) {
 app.whenReady().then(async () => {
   createWindow(!STARTED_AT_LOGIN); // at login, wait for Wakfu before showing up
   registerShortcuts();
+  createTray();
   applyLaunchSetting();
   watchWakfu();
+  updateHelper();
   // Installed app: look for a newer release on GitHub; it downloads in the
   // background and installs when the app quits (with a Windows notification).
   if (app.isPackaged) {
@@ -267,10 +375,12 @@ app.whenReady().then(async () => {
     writeJson('challenges.json', challenges);
     send('fight', view());
   });
-  ipcMain.on('set-launch-with-wakfu', (_e, on) => {
-    settings.launchWithWakfu = !!on;
+  ipcMain.on('set-setting', (_e, key, on) => {
+    if (!BOOLEAN_SETTINGS.includes(key)) return;
+    settings[key] = !!on;
     writeJson('settings.json', settings);
     applyLaunchSetting();
+    updateHelper();
     send('settings', settings);
   });
   // The log file chosen by hand; the app restarts to read it from scratch.
@@ -294,6 +404,7 @@ app.whenReady().then(async () => {
     if (win && !win.isDestroyed()) win.setIgnoreMouseEvents(!!ignore, { forward: true });
   });
   ipcMain.on('close', () => app.quit());
+  ipcMain.on('minimize', () => win.hide()); // still running, back with the tray icon or Ctrl+Alt+W
   // The page scales its content and asks for the matching window size.
   ipcMain.on('fit', (_e, { width, height }) => {
     if (!win || win.isDestroyed()) return;
@@ -307,5 +418,8 @@ app.whenReady().then(async () => {
   waitForLog(chatLog);
 });
 
-app.on('will-quit', () => globalShortcut.unregisterAll());
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll();
+  helper?.stop();
+});
 app.on('window-all-closed', () => app.quit());

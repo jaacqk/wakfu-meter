@@ -1,4 +1,4 @@
-/* Wakfu Meter — "jade" theme.
+/* Waktools — "jade" theme.
    Transparent mode is the default; body.opaque is the "normal" mode. */
 :root {
   --bg-top: rgba(18, 62, 64, 0.62);
@@ -200,7 +200,7 @@ header > .scenery {
 }
 
 /* --- Combat: fighter cards ----------------------------------------------- */
-main { padding: 3px 4px 4px; flex: 1; display: flex; flex-direction: column; } /* same gap above and below the cards (+1px for the frame) */
+main { padding: 3px 4px 4px; flex: 1; display: flex; flex-direction: column; justify-content: center; } /* centred when the side bar is taller */ /* same gap above and below the cards (+1px for the frame) */
 #cards { list-style: none; padding: 0; display: flex; gap: 4px; }
 
 .card {
@@ -370,6 +370,16 @@ body:not(.opaque) #panel { background: rgba(6, 24, 28, 0.45); }
 .detail-title b { font-size: 11.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .detail-title .facts { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
+.turn-chart { margin: 2px 0 5px; }
+.turn-line { position: relative; height: 26px; margin-top: 3px; border-bottom: 1px solid var(--line); }
+.turn-line svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.turn-line .line { fill: none; stroke: var(--color); stroke-width: 1.5px; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.turn-line .area { fill: color-mix(in srgb, var(--color) 14%, transparent); stroke: none; }
+.turn-line .dot { position: absolute; width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; border-radius: 50%; background: var(--color); box-shadow: 0 0 4px var(--color); }
+.turn-hits { position: absolute; inset: 0; display: flex; }
+.turn-hits > div { flex: 1; }
+.turn-hits > div:first-child, .turn-hits > div:last-child { flex: 0.5; } /* points sit on the edges */
+
 .panel-bar { display: flex; align-items: center; gap: 2px; margin-bottom: 3px; }
 .panel-title { flex: 1; font-weight: 600; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -432,3 +442,23 @@ button.primary:hover { background: var(--teal); filter: brightness(1.1); color: 
 
 ::-webkit-scrollbar { width: 4px; }
 ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.25); border-radius: 2px; }
+
+/* Chat tab: players' messages, a click copies one */
+.chat-filter { display: flex; flex-wrap: wrap; gap: 3px; margin-bottom: 4px; }
+.chat-filter button {
+  font: inherit; font-size: 9.5px; color: var(--chan, var(--muted)); cursor: pointer;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px;
+}
+.chat-filter button.active { color: var(--chan, var(--text)); border-color: var(--frame); background: rgba(94, 234, 212, 0.14); }
+.chat { list-style: none; padding: 0; margin: 0; max-height: 210px; overflow-y: auto; }
+/* --chan: the channel's colour in the game */
+.chat li {
+  padding: 2px 4px; border-radius: 4px; cursor: pointer; color: var(--chan, var(--text)); font-size: 11.5px;
+  overflow-wrap: anywhere; border-bottom: 1px solid var(--line);
+}
+.chat li:hover { background: rgba(255, 255, 255, 0.08); }
+.chat li.copied { background: rgba(255, 255, 255, 0.14); }
+.chat-meta { font-size: 10px; opacity: 0.75; }
+.chat-copied { color: var(--teal); }
+.chat::-webkit-scrollbar { width: 5px; }
+.chat::-webkit-scrollbar-thumb { background: var(--frame); border-radius: 3px; }

@@ -21,11 +21,11 @@ let stat = 'damage';
 let cumulOn = false;
 let panelFor = null; // { kind: 'detail' | 'picker' | 'welcome', name }
 let version = '';
-let module = 'combat'; // combat | session | challenges | honour
-let settingsState = { launchWithWakfu: false };
+let module = 'combat'; // combat | session | challenges | honour | chat
+let settingsState = { launchWithWakfu: false, hideOutOfCombat: false, hideInBackground: false };
 let contentWidth = 0; // width of the cards, reused by the other views
 const viewEl = $('view');
-const MODULE_TITLE = { session: 'Bilan de session', challenges: 'Challenges', honour: "Tableau d'honneur" };
+const MODULE_TITLE = { session: 'Bilan de session', challenges: 'Challenges', honour: "Tableau d'honneur", chat: 'Chat' };
 
 // Per-viewer preferences, kept between sessions.
 function load(key, fallback) {
@@ -175,6 +175,7 @@ function render() {
   document.querySelectorAll('#modules button').forEach((b) => b.classList.toggle('active', b.dataset.module === module));
   for (const id of ['tabs', 'cumul', 'copy', 'layout', 'state']) $(id).hidden = !combat;
   if (!combat) $('unhide').hidden = true;
+  $('reset').hidden = module === 'chat';
   $('module-title').hidden = combat;
   if (!combat) $('module-title').replaceChildren(icon(module), el('span', { textContent: MODULE_TITLE[module] }));
   $('reset').title = {
@@ -403,8 +404,69 @@ function renderHonour() {
   ];
 }
 
+// Players' messages from the chat log: a click copies one (the game's chat
+// can't be copied from).
+let chatChannel = load('chatChannel', 'Tous');
+let copiedId = null;
+let copiedTimer = null;
+const channelLabel = (channel) => channel.replace(/ \((FR|EN)\)$/, '');
+function renderChat() {
+  const all = data.chat || [];
+  if (!all.length) return [el('p', { className: 'facts', textContent: 'Aucun message de joueur pour le moment : ils apparaîtront ici au fil du chat.' })];
+  // channel -> its colour in the game (see chatcolors.js)
+  const colorOf = new Map(all.map((m) => [channelLabel(m.channel), m.color]));
+  const channels = [...colorOf.keys()];
+  const current = channels.includes(chatChannel) ? chatChannel : 'Tous';
+  const filter = el(
+    'div',
+    { className: 'chat-filter' },
+    ...['Tous', ...channels].map((c) => {
+      const b = el('button', { textContent: c, className: c === current ? 'active' : '' });
+      if (colorOf.get(c)) b.style.setProperty('--chan', colorOf.get(c));
+      b.onclick = () => {
+        chatChannel = c;
+        save('chatChannel', c);
+        renderModule();
+        fitWindow();
+      };
+      return b;
+    })
+  );
+  // Keeps the reading position, or follows the newest messages when at the bottom.
+  const old = viewEl.querySelector('.chat');
+  const atBottom = !old || old.scrollTop + old.clientHeight >= old.scrollHeight - 4;
+  const list = el(
+    'ol',
+    { className: 'chat' },
+    ...all
+      .filter((m) => current === 'Tous' || channelLabel(m.channel) === current)
+      .map((m) => {
+        const li = el(
+          'li',
+          { className: m.id === copiedId ? 'copied' : '', title: 'Cliquer pour copier le message', style: m.color ? `--chan:${m.color}` : '' },
+          el('span', { className: 'chat-meta', textContent: `${m.time} [${channelLabel(m.channel)}] ${m.author} : ` }),
+          m.id === copiedId ? el('b', { className: 'chat-copied', textContent: 'Copié ✓' }) : m.text
+        );
+        li.onclick = () => {
+          window.meter.copy(m.text);
+          copiedId = m.id;
+          clearTimeout(copiedTimer);
+          copiedTimer = setTimeout(() => {
+            copiedId = null;
+            if (module === 'chat' && !panelFor) renderModule();
+          }, 1200);
+          renderModule();
+        };
+        return li;
+      })
+  );
+  const scrollTop = old?.scrollTop;
+  queueMicrotask(() => (list.scrollTop = atBottom ? list.scrollHeight : scrollTop));
+  return [filter, list, infoLine('Clique un message pour le copier, puis colle-le dans le chat du jeu (Ctrl+V).')];
+}
+
 function renderModule() {
-  const content = { session: renderSession, challenges: renderChallenges, honour: renderHonour }[module]();
+  const content = { session: renderSession, challenges: renderChallenges, honour: renderHonour, chat: renderChat }[module]();
   viewEl.replaceChildren(...content);
 }
 setInterval(() => {
@@ -418,6 +480,34 @@ function panelBar(title, ...buttons) {
   const close = el('button', { textContent: '✕', title: 'Fermer' });
   close.onclick = closePanel;
   return el('div', { className: 'panel-bar' }, el('span', { className: 'panel-title', textContent: title }), ...buttons, close);
+}
+
+// Line of what a fighter did on each of its turns (the cumul has none).
+function turnChart(values) {
+  if (!values?.some((v) => v > 0)) return null;
+  const max = Math.max(...values);
+  const best = values.indexOf(max);
+  const n = values.length;
+  const x = (i) => (n === 1 ? 50 : (i / (n - 1)) * 100);
+  const y = (v) => 29 - (v / max) * 27;
+  const points = values.map((v, i) => `${x(i)},${y(v)}`).join(' ');
+  const svg = `<svg viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true">
+    <polygon class="area" points="${x(0)},30 ${points} ${x(n - 1)},30"/>
+    <polyline class="line" points="${points}"/></svg>`;
+  const dot = el('span', { className: 'dot', style: `left:${x(best)}%;top:${(y(max) / 30) * 100}%` });
+  // one invisible hover target per turn, centred on its point
+  const hits = el(
+    'div',
+    { className: 'turn-hits' },
+    ...values.map((v, i) => el('div', { title: `Tour ${i + 1} : ${fmt.format(v)}` }))
+  );
+  const chart = el('div', { className: 'turn-line', innerHTML: svg }, dot, hits);
+  return el(
+    'div',
+    { className: 'turn-chart' },
+    el('span', { className: 'facts', textContent: n > 1 ? `Par tour · meilleur : tour ${best + 1} (${compact(max)})` : `Par tour · tour 1 : ${compact(max)}` }),
+    chart
+  );
 }
 
 function renderPanel() {
@@ -453,6 +543,7 @@ function renderPanel() {
         return close;
       })()
     ),
+    turnChart(f?.byTurn?.[stat]) || '',
     spells.length
       ? el(
           'ol',
@@ -474,15 +565,17 @@ function renderPanel() {
 
 // --- Welcome / help panel, shown at launch unless turned off.
 const FEATURES = [
-  ['Barre de gauche', "modules : combat, bilan de session, challenges, tableau d'honneur"],
+  ['Barre de gauche', "modules : combat, bilan de session, challenges, tableau d'honneur, chat"],
+  ['Chat', 'les derniers messages des joueurs : un clic en copie un, à coller dans le jeu'],
   ['Infligés · Reçus · Soins · Armure', 'les quatre onglets, une carte par joueur du groupe'],
-  ['Clic sur une carte', 'détail par sort, DPT (dégâts par tour), choix de la classe'],
+  ['Clic sur une carte', 'détail par sort, courbe tour par tour, DPT (dégâts par tour), choix de la classe'],
   ['Σ', 'cumul des combats, pratique pour tout un donjon'],
   ['📋', 'copie le récapitulatif à coller sur Discord'],
   ['🖱', "clics traversants : seul l'en-tête reste cliquable"],
   ['⇅  ◐', 'disposition horizontale / verticale, mode transparent / normal'],
   ['Coin ◢ ou Ctrl + molette', "agrandir ou réduire ; glisser l'en-tête pour déplacer"],
   ['Ctrl+Alt+W · C · T · R', 'afficher/masquer · clics traversants · onglet suivant · remise à zéro'],
+  ['—', "réduit l'overlay sans le fermer ; l'icône près de l'horloge le rouvre"],
 ];
 
 function renderWelcome() {
@@ -490,13 +583,17 @@ function renderWelcome() {
   hide.onchange = () => save('hideWelcome', hide.checked);
   const go = el('button', { className: 'primary', textContent: "C'est parti !" });
   go.onclick = closePanel;
-  const withWakfu = el('input', { type: 'checkbox', checked: settingsState.launchWithWakfu });
-  withWakfu.onchange = () => window.meter.setLaunchWithWakfu(withWakfu.checked);
+  // A checkbox bound to one of the app's settings.
+  const setting = (key, label, title) => {
+    const box = el('input', { type: 'checkbox', checked: !!settingsState[key] });
+    box.onchange = () => window.meter.setSetting(key, box.checked);
+    return el('label', { className: 'setting', title }, box, ` ${label}`);
+  };
   const change = el('button', { textContent: 'Changer…', title: 'Choisir le fichier wakfu_chat.log' });
   change.onclick = () => window.meter.chooseLog();
   const logPath = status?.ok ? status.path : 'introuvable';
   panel.replaceChildren(
-    panelBar('Bienvenue dans Wakfu Meter'),
+    panelBar('Bienvenue dans Waktools'),
     el(
       'p',
       { className: 'welcome-intro' },
@@ -508,13 +605,14 @@ function renderWelcome() {
       { className: 'features' },
       ...FEATURES.map(([key, text]) => el('li', {}, el('b', { textContent: key }), ` ${text}`))
     ),
-    el('p', { className: 'facts', textContent: 'Jeu en français, en mode fenêtré ou plein écran fenêtré.' }),
-    el(
-      'label',
-      { className: 'setting', title: "Démarre avec Windows en arrière-plan, s'affiche quand Wakfu se lance et se masque quand il se ferme." },
-      withWakfu,
-      ' Lancer automatiquement avec Wakfu'
+    el('p', { className: 'facts', textContent: 'Jeu en français, en mode fenêtré ou plein écran fenêtré. Projet de fan, non affilié à Ankama.' }),
+    setting(
+      'launchWithWakfu',
+      'Lancer automatiquement avec Wakfu',
+      "Démarre avec Windows en arrière-plan, s'affiche quand Wakfu se lance et se masque quand il se ferme."
     ),
+    setting('hideOutOfCombat', 'Masquer hors combat', "S'affiche au début d'un combat et se masque 30 s après la fin."),
+    setting('hideInBackground', 'Masquer quand Wakfu est en arrière-plan', "Se masque quand une autre application passe au premier plan."),
     el(
       'div',
       { className: 'setting log-path' },
@@ -675,6 +773,7 @@ $('through').onclick = toggleClickThrough;
 $('layout').onclick = () => { vertical = !vertical; save('vertical', vertical); if (panelFor) closePanel(); render(); };
 $('mode').onclick = () => { opaque = !opaque; save('opaque', opaque); render(); };
 function reset() {
+  if (module === 'chat') return; // nothing to reset there
   if (module === 'session') window.meter.resetSession();
   else if (module === 'challenges') {
     if (confirm('Effacer toutes les statistiques de challenges ?')) window.meter.resetChallenges();
@@ -691,6 +790,7 @@ document.querySelectorAll('#modules button').forEach((btn) => {
 });
 $('reset').onclick = reset;
 $('close').onclick = () => window.meter.close();
+$('minimize').onclick = () => window.meter.minimize();
 $('help').onclick = () => (panelFor?.kind === 'welcome' ? closePanel() : openPanel('welcome'));
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && panelFor) closePanel(); });
 
@@ -708,7 +808,7 @@ window.meter.onClasses((d) => {
   classes = d.classes;
   portraits = d.portraits;
   version = d.version;
-  $('help').title = `Aide et fonctionnalités · Wakfu Meter v${version}`;
+  $('help').title = `Aide et fonctionnalités · Waktools v${version}`;
   render();
 });
 window.meter.onFight((d) => {

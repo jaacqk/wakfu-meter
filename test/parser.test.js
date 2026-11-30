@@ -389,3 +389,21 @@ test("credits the Sadida's poison (Maudit, Tétatoxine) even on a monster's turn
   assert.strictEqual(by['Chimère veilleuse']?.damage || 0, 0);
   assert.strictEqual(by.Yami.bySpell.find((e) => e.name === 'Tétatoxine').damage, 8219 + 7642);
 });
+
+test('splits a fighter\'s damage by turn, delayed hits on its last turn', () => {
+  const { s, by } = run([
+    C('10:00:00', 'Vesna lance le sort Assaut'),
+    C('10:00:01', 'Ogrest: -300 PV (Terre)'),
+    C('10:00:02', 'Ogrest lance le sort Coup'),
+    C('10:00:03', 'Vesna: -40 PV (Feu)'),
+    C('10:00:10', 'Vesna lance le sort Assaut'),
+    C('10:00:11', 'Ogrest: -500 PV (Terre)'),
+    C('10:00:12', 'Ogrest lance le sort Coup'),
+    C('10:00:20', 'Vesna lance le sort Assaut'),
+    C('10:00:21', 'Ogrest lance le sort Coup'),
+    C('10:00:22', 'Ogrest: -70 PV (Terre) (Assaut)'), // delayed, on the monster's turn
+  ]);
+  assert.deepStrictEqual(by.Vesna.byTurn.damage, [300, 500, 70]);
+  assert.deepStrictEqual(by.Vesna.byTurn.taken, [40, 0, 0]);
+  assert.ok(s.fighters.every((f) => f.byTurn.damage.every((v) => typeof v === 'number')));
+});

@@ -28,9 +28,11 @@ test('finds the most recently written chat log among Wakfu installs', async () =
 
     assert.deepStrictEqual(await findWakfuFiles([appData, steam]), { chatLog: steamLog, guiJar: jar });
 
-    // The new Ankama launcher (beta), in %LOCALAPPDATA%.
-    const launcher2 = file(appData, 'Ankama Launcher 2/logs/wakfu_chat.log', 1);
-    assert.strictEqual((await findWakfuFiles([appData, steam])).chatLog, launcher2);
+    // The new Ankama launcher: too deep for %APPDATA%, found from its own root.
+    const launcher2 = file(appData, 'zaap2/repositories/production/wakfu/main/windows/logs/logs/wakfu_chat.log', 1);
+    assert.strictEqual((await findWakfuFiles([appData, steam])).chatLog, steamLog);
+    const roots = [appData, path.join(appData, 'zaap2', 'repositories', 'production'), steam];
+    assert.strictEqual((await findWakfuFiles(roots)).chatLog, launcher2);
     assert.deepStrictEqual(await findWakfuFiles([path.join(appData, 'missing')]), { chatLog: null, guiJar: null });
   } finally {
     fs.rmSync(appData, { recursive: true, force: true });

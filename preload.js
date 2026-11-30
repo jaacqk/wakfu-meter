@@ -12,10 +12,11 @@ contextBridge.exposeInMainWorld('meter', {
   resetCumul: () => ipcRenderer.send('reset-cumul'),
   resetSession: () => ipcRenderer.send('reset-session'),
   resetChallenges: () => ipcRenderer.send('reset-challenges'),
-  setLaunchWithWakfu: (on) => ipcRenderer.send('set-launch-with-wakfu', on),
+  setSetting: (key, on) => ipcRenderer.send('set-setting', key, on),
   chooseLog: () => ipcRenderer.send('choose-log'),
   copy: (text) => ipcRenderer.send('copy', text),
   ignoreMouse: (ignore) => ipcRenderer.send('ignore-mouse', ignore),
   close: () => ipcRenderer.send('close'),
+  minimize: () => ipcRenderer.send('minimize'),
   fit: (width, height) => ipcRenderer.send('fit', { width, height }),
 });

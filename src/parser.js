@@ -224,6 +224,9 @@ class FightTracker {
         kos: 0, maxHit: 0, maxHitSpell: null, // for the honour board
         spells: new Map(), // spell cast -> count (class detection)
         bySpell: new Map(), // norm(effect) -> { name, damage, taken, heal, armor }
+        // Per turn of this fighter: what happened from the start of its turn
+        // to the start of the next one (poison ticks included).
+        byTurn: { damage: [], taken: [], heal: [], armor: [] },
       };
       this.fight.fighters.set(name, f);
     }
@@ -234,6 +237,8 @@ class FightTracker {
   add(name, stat, value, label, element = null) {
     const f = this.fighter(name);
     f[stat] += value;
+    const turn = Math.max(0, f.turns - 1);
+    f.byTurn[stat][turn] = (f.byTurn[stat][turn] || 0) + value;
     if (!label) return f;
     const key = norm(label);
     let e = f.bySpell.get(key);
@@ -552,12 +557,16 @@ class FightTracker {
       ended: this.ended,
       roster: this.fight.roster || this.groupFor(this.fight),
       breeds: this.fight.tech ? Object.fromEntries(this.fight.tech.players) : {}, // exact classes
-      fighters: [...this.fight.fighters].map(([name, { spells, bySpell, hitSum, ...s }]) => ({
+      fighters: [...this.fight.fighters].map(([name, { spells, bySpell, byTurn, hitSum, ...s }]) => ({
         name,
         ...sides.get(name),
         breed: this.fight.tech?.players.get(name) || detectClass(spells),
         ...s,
         bySpell: [...bySpell.values()],
+        // one value per turn, 0 for a turn without any
+        byTurn: Object.fromEntries(
+          Object.entries(byTurn).map(([k, v]) => [k, Array.from({ length: Math.max(s.turns, v.length) }, (_, i) => v[i] || 0)])
+        ),
       })),
     };
   }

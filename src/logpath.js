@@ -5,7 +5,8 @@
 // fixed paths the likely folders are searched, and the most recently written
 // file wins: it belongs to the install actually played.
 //   Ankama launcher:   %APPDATA%\zaap\gamesLogs\wakfu\logs\wakfu_chat.log
-//   Ankama launcher 2: %LOCALAPPDATA%\Ankama Launcher 2\logs\
+//   Ankama launcher 2: %APPDATA%\zaap2\repositories\production\wakfu\main\windows\logs\logs\wakfu_chat.log
+//                      (wakfu\beta\... for the beta of the game)
 //   Steam:             <library>\steamapps\common\Wakfu\preferences\logs\wakfu_chat.log
 
 const fs = require('fs');
@@ -68,7 +69,9 @@ function steamLibraries() {
 
 async function searchRoots(env = process.env) {
   const bases = [env.APPDATA, env.LOCALAPPDATA, env.ProgramFiles, env['ProgramFiles(x86)']].filter(Boolean);
-  return [...bases, ...(await steamLibraries())];
+  // The new launcher's game folders are too deep to be reached from %APPDATA%.
+  const launcher2 = env.APPDATA ? [path.join(env.APPDATA, 'zaap2', 'repositories', 'production')] : [];
+  return [...bases, ...launcher2, ...(await steamLibraries())];
 }
 
 module.exports = { findWakfuFiles, searchRoots };
