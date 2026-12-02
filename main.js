@@ -169,9 +169,19 @@ function createWindow(show) {
   });
 }
 
+// Shown by hand (relaunch, tray icon, Ctrl+Alt+W): auto-hide leaves it on
+// screen until the next fight starts or ends.
+let shownByHand = false;
+function showByHand() {
+  shownByHand = true;
+  win.showInactive();
+}
+
 function toggleVisible() {
-  if (win.isVisible()) win.hide();
-  else win.showInactive();
+  if (win.isVisible()) {
+    shownByHand = false;
+    win.hide();
+  } else showByHand();
 }
 
 // Icon next to the clock: brings back the overlay once reduced.
@@ -245,7 +255,7 @@ function autoVisibility() {
   if (!win || win.isDestroyed()) return;
   const show = (!settings.hideOutOfCombat || fightOn) && (!settings.hideInBackground || wakfuInFront);
   if (show && !win.isVisible()) win.showInactive();
-  if (!show && win.isVisible()) win.hide();
+  if (!show && !shownByHand && win.isVisible()) win.hide();
 }
 
 // apply = false while reading the old logs at launch: only remember the state.
@@ -253,6 +263,7 @@ function trackFight(apply) {
   const on = !!tracker.fight && !tracker.ended;
   if (on === fightOn) return;
   fightOn = on;
+  shownByHand = false;
   clearTimeout(afterFight);
   if (!apply) return;
   if (on) autoVisibility();
@@ -286,7 +297,7 @@ function updateHelper() {
 
 // One overlay at a time: launching it again just shows the running one.
 if (!app.requestSingleInstanceLock()) app.exit(0);
-app.on('second-instance', () => win?.showInactive());
+app.on('second-instance', () => win && showByHand());
 
 function setStatus(s) {
   status = s;
@@ -404,7 +415,10 @@ app.whenReady().then(async () => {
     if (win && !win.isDestroyed()) win.setIgnoreMouseEvents(!!ignore, { forward: true });
   });
   ipcMain.on('close', () => app.quit());
-  ipcMain.on('minimize', () => win.hide()); // still running, back with the tray icon or Ctrl+Alt+W
+  ipcMain.on('minimize', () => {
+    shownByHand = false;
+    win.hide();
+  }); // still running, back with the tray icon or Ctrl+Alt+W
   // The page scales its content and asks for the matching window size.
   ipcMain.on('fit', (_e, { width, height }) => {
     if (!win || win.isDestroyed()) return;
