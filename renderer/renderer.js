@@ -149,8 +149,9 @@ function card({ name, f, value }, rank, max, total, live) {
     el(
       'div',
       { className: 'info' },
-      el('div', { className: 'name', textContent: perTurn != null ? `${name} · ${compact(perTurn)}/t` : name }),
+      el('div', { className: 'name' }, name, perTurn != null ? el('span', { className: 'dpt', textContent: `${compact(perTurn)}/t` }) : ''),
       el('div', { className: 'value', textContent: compact(value) }),
+      el('div', { className: 'pct', textContent: value ? `${pct}%` : '' }),
       el('div', { className: 'share' }, el('div', { style: `width:${max ? (value / max) * 100 : 0}%` }))
     )
   );
@@ -170,7 +171,7 @@ function render() {
   $('through').classList.toggle('on', clickThrough);
   $('cumul').classList.toggle('on', cumulOn);
   $('unhide').hidden = hidden.size === 0;
-  $('unhide').textContent = `👁${hidden.size}`;
+  $('unhide').replaceChildren(icon('eye'), String(hidden.size));
   const combat = module === 'combat';
   document.querySelectorAll('#modules button').forEach((b) => b.classList.toggle('active', b.dataset.module === module));
   for (const id of ['tabs', 'cumul', 'copy', 'layout', 'state']) $(id).hidden = !combat;
@@ -245,7 +246,7 @@ function showSections() {
   main.hidden = !!panelFor || !combat;
   viewEl.hidden = !!panelFor || combat;
   panel.hidden = !panelFor;
-  viewEl.style.width = `${Math.max(240, contentWidth)}px`;
+  viewEl.style.width = `${Math.max(284, contentWidth)}px`;
 }
 
 // --- Detail / class picker panel (replaces the cards while open)
@@ -273,24 +274,25 @@ function hm(ms) {
   const m = Math.floor(ms / 60000);
   return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`;
 }
-// Row icon: name from ICONS, tinted with a colour.
+// Row icon: name from ICONS, monochrome unless a colour tells something.
 function rowIcon(name, color) {
   const i = icon(name, 'row-icon');
-  i.style.color = color;
+  if (color) i.style.color = color;
   return i;
 }
 function infoLine(text) {
   return el('p', { className: 'info-line' }, icon('info'), el('span', { textContent: text }));
 }
 
-function statRow(iconName, color, label, value, extra = '') {
+// icon · label · details · value (right). groupEnd: last row of a group.
+function statRow(iconName, label, value, extra = '', groupEnd = false) {
   return el(
     'li',
-    {},
-    rowIcon(iconName, color),
+    { className: groupEnd ? 'group-end' : '' },
+    rowIcon(iconName),
     el('span', { className: 'row-label', textContent: label }),
-    el('span', { className: 'row-value', textContent: value }),
-    el('span', { className: 'row-extra', textContent: extra })
+    el('span', { className: 'row-extra', textContent: extra, title: extra }),
+    el('span', { className: 'row-value', textContent: value })
   );
 }
 
@@ -306,12 +308,12 @@ function renderSession() {
     el(
       'ul',
       { className: 'rows' },
-      statRow('hourglass', '#e9c46a', 'Durée', hm(ms)),
-      statRow('combat', '#dfe9e7', 'Combats', fmt.format(s.fights), `${(s.fights / h).toFixed(1)}/h`),
-      statRow('sparkle', '#ffd166', 'XP', `+${compact(s.xp)}`, `${compact(Math.round(s.xp / h))}/h`),
-      statRow('coin', '#f4a261', 'Kamas', `${net >= 0 ? '+' : ''}${compact(net)}`, `${compact(Math.round(net / h))}/h · +${compact(s.kamasIn)} −${compact(s.kamasOut)}`),
-      statRow('bag', '#ff7aa2', 'Objets ramassés', fmt.format(s.itemCount), top),
-      statRow('target', '#5eead4', 'Challenges', ch ? `${s.challenges.won}/${ch}` : '—', ch ? `${Math.round((s.challenges.won / ch) * 100)}% réussis` : '')
+      statRow('hourglass', 'Durée', hm(ms)),
+      statRow('combat', 'Combats', fmt.format(s.fights), `${(s.fights / h).toFixed(1)}/h`, true),
+      statRow('sparkle', 'XP', `+${compact(s.xp)}`, `${compact(Math.round(s.xp / h))}/h`),
+      statRow('coin', 'Kamas', `${net >= 0 ? '+' : ''}${compact(net)}`, `${compact(Math.round(net / h))}/h · +${compact(s.kamasIn)} −${compact(s.kamasOut)}`),
+      statRow('bag', 'Objets ramassés', fmt.format(s.itemCount), top, true),
+      statRow('target', 'Challenges', ch ? `${s.challenges.won}/${ch}` : '—', ch ? `${Math.round((s.challenges.won / ch) * 100)}% réussis` : '')
     ),
     infoLine("Depuis le lancement de l'application (↺ pour recommencer)."),
   ];
@@ -337,27 +339,43 @@ function renderChallenges() {
   const more = list.length - SHOWN;
   list.length = Math.min(list.length, SHOWN);
   return [
-    el('p', { className: 'facts', textContent: `Réussite globale : ${Math.round((won / total) * 100)}% (${won}/${total}) · conservé d'une session à l'autre` }),
+    el(
+      'div',
+      { className: 'summary' },
+      el('span', { className: 'summary-value', textContent: `${Math.round((won / total) * 100)}%` }),
+      el('b', { textContent: `${won}/${total} réussis` }),
+      el('span', { className: 'facts', textContent: 'toutes sessions' })
+    ),
     culprits.length
       ? el(
           'p',
           { className: 'culprits', title: "Déduit de l'action qui précède chaque échec dans le log du jeu." },
-          el('b', { textContent: 'Plus de ratés : ' }),
-          culprits.slice(0, 4).map(([who, n]) => `${who} (${n})`).join(' · ')
+          el('b', { textContent: 'Plus de ratés' }),
+          el('span', { textContent: culprits.slice(0, 4).map(([who, n]) => `${who} (${n})`).join(' · ') })
         )
       : '',
     el(
       'ol',
       { className: 'spells challenges' },
+      // one line each; who failed it is in the tooltip
       ...list.map((c) =>
         el(
           'li',
-          {},
-          rowIcon('flag', c.won >= c.lost ? '#5eead4' : '#ff8fa3'),
+          {
+            title: [c.name, `${c.won} réussi${c.won > 1 ? 's' : ''}, ${c.lost} raté${c.lost > 1 ? 's' : ''}`, c.lost && c.by ? `Raté par ${byText(c)}` : null]
+              .filter(Boolean)
+              .join('\n'),
+          },
+          rowIcon('flag', c.won >= c.lost ? 'var(--success)' : 'var(--danger)'),
           el('span', { className: 'spell-name', textContent: c.name }),
-          el('span', { className: 'spell-value', textContent: `✓${c.won} ✗${c.lost} · ${Math.round((c.won / c.total) * 100)}%` }),
           el('div', { className: 'share' }, el('div', { style: `width:${(c.won / c.total) * 100}%` })),
-          c.lost && c.by ? el('div', { className: 'failed-by', textContent: `raté par ${byText(c)}` }) : ''
+          el(
+            'span',
+            { className: 'tally' },
+            el('span', { className: 'won', textContent: `✓${c.won}` }),
+            el('span', { className: 'lost', textContent: `✗${c.lost}` })
+          ),
+          el('span', { className: `spell-value${c.won ? '' : ' zero'}`, textContent: `${Math.round((c.won / c.total) * 100)}%` })
         )
       )
     ),
@@ -371,13 +389,13 @@ function renderHonour() {
   if (!players.length) return [el('p', { className: 'facts', textContent: 'Aucun combat depuis le lancement. Le tableau se remplira au fil des combats.' })];
   const best = (fn) => players.reduce((a, b) => (fn(b) > fn(a) ? b : a), players[0]);
   const awards = [
-    [['burst', '#ffb703'], 'Plus gros coup', best((f) => f.maxHit), (f) => f.maxHit, (f) => f.maxHitSpell || ''],
-    [['combat', '#dfe9e7'], 'Plus de dégâts', best((f) => f.damage), (f) => f.damage],
-    [['bolt', '#ffd166'], 'Meilleur DPT', best((f) => dpt(f) || 0), (f) => dpt(f) || 0, (f) => `${f.turns} tours`],
-    [['heart', '#ff8fab'], 'Plus de soins', best((f) => f.heal), (f) => f.heal],
-    [['wall', '#f4845f'], "Plus d'armure", best((f) => f.armor), (f) => f.armor],
-    [['shield', '#a5d8ff'], 'Plus encaissé', best((f) => f.taken), (f) => f.taken],
-    [['skull', '#e0aaff'], 'Plus de KO', best((f) => f.kos), (f) => f.kos],
+    ['burst', 'Plus gros coup', best((f) => f.maxHit), (f) => f.maxHit, (f) => f.maxHitSpell || ''],
+    ['combat', 'Plus de dégâts', best((f) => f.damage), (f) => f.damage],
+    ['bolt', 'Meilleur DPT', best((f) => dpt(f) || 0), (f) => dpt(f) || 0, (f) => `${f.turns} tours`],
+    ['heart', 'Plus de soins', best((f) => f.heal), (f) => f.heal],
+    ['wall', "Plus d'armure", best((f) => f.armor), (f) => f.armor],
+    ['shield', 'Plus encaissé', best((f) => f.taken), (f) => f.taken],
+    ['skull', 'Plus de KO', best((f) => f.kos), (f) => f.kos],
   ].filter(([, , who, value]) => value(who) > 0);
   return [
     el(
@@ -387,16 +405,15 @@ function renderHonour() {
         el(
           'li',
           {},
-          rowIcon(...icon),
+          rowIcon(icon),
           el('span', { className: 'row-label', textContent: label }),
           el(
             'span',
             { className: 'row-who', title: who.name },
             el('span', { className: 'mini-portrait' }, portraitEl(who.name)),
-            el('span', { className: 'row-name', textContent: who.name })
+            el('span', { className: 'row-name' }, who.name, extra ? el('span', { className: 'row-extra', textContent: ` · ${extra(who)}` }) : '')
           ),
-          el('span', { className: 'row-value', textContent: compact(value(who)) }),
-          el('span', { className: 'row-extra', textContent: extra ? extra(who) : '' })
+          el('span', { className: 'row-value', textContent: compact(value(who)) })
         )
       )
     ),
@@ -438,14 +455,23 @@ function renderChat() {
   const list = el(
     'ol',
     { className: 'chat' },
-    ...all
-      .filter((m) => current === 'Tous' || channelLabel(m.channel) === current)
+    // "Tous": the latest 40; a channel: its own latest 40 (kept per channel)
+    ...(current === 'Tous' ? all.slice(-40) : all.filter((m) => channelLabel(m.channel) === current))
       .map((m) => {
         const li = el(
           'li',
           { className: m.id === copiedId ? 'copied' : '', title: 'Cliquer pour copier le message', style: m.color ? `--chan:${m.color}` : '' },
-          el('span', { className: 'chat-meta', textContent: `${m.time} [${channelLabel(m.channel)}] ${m.author} : ` }),
-          m.id === copiedId ? el('b', { className: 'chat-copied', textContent: 'Copié ✓' }) : m.text
+          el(
+            'div',
+            { className: 'chat-meta' },
+            el('span', { className: 'chat-time', textContent: m.time }),
+            el('span', { className: 'chat-chan', textContent: channelLabel(m.channel) }),
+            el('span', { className: 'chat-author', textContent: m.author })
+          ),
+          el('span', { className: 'chat-copy' }, icon('clipboard')),
+          m.id === copiedId
+            ? el('div', { className: 'chat-text chat-copied', textContent: 'Copié ✓' })
+            : el('div', { className: 'chat-text', textContent: m.text })
         );
         li.onclick = () => {
           window.meter.copy(m.text);
@@ -476,10 +502,15 @@ setInterval(() => {
   }
 }, 15000);
 
-function panelBar(title, ...buttons) {
-  const close = el('button', { textContent: '✕', title: 'Fermer' });
+// Close button of a panel, like the window's.
+function closeButton() {
+  const close = el('button', { className: 'icon-btn', title: 'Fermer (Échap)' }, icon('close'));
   close.onclick = closePanel;
-  return el('div', { className: 'panel-bar' }, el('span', { className: 'panel-title', textContent: title }), ...buttons, close);
+  return close;
+}
+
+function panelBar(title, ...buttons) {
+  return el('div', { className: 'panel-bar' }, el('span', { className: 'panel-title', textContent: title }), ...buttons, closeButton());
 }
 
 // Line of what a fighter did on each of its turns (the cumul has none).
@@ -516,17 +547,18 @@ function renderPanel() {
   if (kind === 'welcome') return renderWelcome();
 
   const f = shown()?.fighters.find((x) => x.name === name);
-  const classBtn = el('button', { textContent: className(name) || 'Classe', title: 'Changer la classe' });
+  const classBtn = el('button', { className: 'chip', textContent: className(name) || 'Classe', title: 'Changer la classe' });
   classBtn.onclick = () => openPanel('picker', name);
 
   const total = f ? f[stat] : 0;
   const perTurn = stat === 'damage' ? dpt(f) : null;
-  const facts = [
-    `${STAT_LABEL[stat]} : ${fmt.format(total)}`,
-    perTurn != null ? `DPT ${fmt.format(perTurn)}` : null,
-    f?.turns ? `${f.turns} tour${f.turns > 1 ? 's' : ''}` : null,
-    stat === 'damage' && f?.bigHits ? `${f.bigHits} gros coup${f.bigHits > 1 ? 's' : ''}` : null,
-  ].filter(Boolean).join(' · ');
+  // figure (bold) + what it is
+  const stats = [
+    [fmt.format(total), STAT_LABEL[stat].toLowerCase()],
+    perTurn != null ? [fmt.format(perTurn), 'DPT'] : null,
+    f?.turns ? [f.turns, `tour${f.turns > 1 ? 's' : ''}`] : null,
+    stat === 'damage' && f?.bigHits ? [f.bigHits, `gros coup${f.bigHits > 1 ? 's' : ''}`] : null,
+  ].filter(Boolean);
 
   const spells = (f ? f.bySpell : []).filter((e) => e[stat] > 0).sort((a, b) => b[stat] - a[stat]);
   const max = spells.length ? spells[0][stat] : 0;
@@ -535,13 +567,14 @@ function renderPanel() {
       'div',
       { className: 'detail-head' },
       el('span', { className: 'detail-portrait' }, portraitEl(name)),
-      el('div', { className: 'detail-title' }, el('b', { textContent: name }), el('span', { className: 'facts', textContent: facts })),
+      el(
+        'div',
+        { className: 'detail-title' },
+        el('b', { textContent: name }),
+        el('span', { className: 'detail-stats' }, ...stats.map(([v, what]) => el('span', {}, el('strong', { textContent: v }), what)))
+      ),
       classBtn,
-      (() => {
-        const close = el('button', { textContent: '✕', title: 'Fermer' });
-        close.onclick = closePanel;
-        return close;
-      })()
+      closeButton()
     ),
     turnChart(f?.byTurn?.[stat]) || '',
     spells.length
@@ -553,8 +586,9 @@ function renderPanel() {
               'li',
               {},
               icon(e.element || 'neutre', `row-icon el-${(e.element || 'neutre').replace('è', 'e')}`),
-              el('span', { className: 'spell-name', textContent: e.name }),
-              el('span', { className: 'spell-value', textContent: `${compact(e[stat])} · ${Math.round((e[stat] / total) * 100)}%` }),
+              el('span', { className: 'spell-name', textContent: e.name, title: e.name }),
+              el('span', { className: 'spell-value', textContent: compact(e[stat]) }),
+              el('span', { className: 'pct', textContent: `${Math.round((e[stat] / total) * 100)}%` }),
               el('div', { className: 'share' }, el('div', { style: `width:${(e[stat] / max) * 100}%` }))
             )
           )
@@ -567,16 +601,18 @@ function renderPanel() {
 const FEATURES = [
   ['Barre de gauche', "modules : combat, bilan de session, challenges, tableau d'honneur, chat"],
   ['Chat', 'les derniers messages des joueurs : un clic en copie un, à coller dans le jeu'],
-  ['Infligés · Reçus · Soins · Armure', 'les quatre onglets, une carte par joueur du groupe'],
-  ['Clic sur une carte', 'détail par sort, courbe tour par tour, DPT (dégâts par tour), choix de la classe'],
+  ['Infligés · Reçus · Soins · Armure', 'les quatre onglets, une ligne par joueur du groupe'],
+  ['Clic sur un joueur', 'détail par sort, courbe tour par tour, DPT (dégâts par tour), choix de la classe'],
   ['Σ', 'cumul des combats, pratique pour tout un donjon'],
-  ['📋', 'copie le récapitulatif à coller sur Discord'],
-  ['🖱', "clics traversants : seul l'en-tête reste cliquable"],
-  ['⇅  ◐', 'disposition horizontale / verticale, mode transparent / normal'],
+  [['clipboard'], 'copie le récapitulatif à coller sur Discord'],
+  [['lock'], "clics traversants : seul l'en-tête reste cliquable"],
+  [['stack', 'contrast'], 'disposition tableau / colonnes, mode transparent / normal'],
   ['Coin ◢ ou Ctrl + molette', "agrandir ou réduire ; glisser l'en-tête pour déplacer"],
   ['Ctrl+Alt+W · C · T · R', 'afficher/masquer · clics traversants · onglet suivant · remise à zéro'],
-  ['—', "réduit l'overlay sans le fermer ; l'icône près de l'horloge le rouvre"],
+  [['minimize'], "réduit l'overlay sans le fermer ; l'icône près de l'horloge le rouvre"],
 ];
+// A feature's key: text, or the icons of its buttons.
+const featureKey = (key) => (Array.isArray(key) ? key.map((name) => icon(name)) : [key]);
 
 function renderWelcome() {
   const hide = el('input', { type: 'checkbox', checked: load('hideWelcome', false) });
@@ -589,7 +625,7 @@ function renderWelcome() {
     box.onchange = () => window.meter.setSetting(key, box.checked);
     return el('label', { className: 'setting', title }, box, ` ${label}`);
   };
-  const change = el('button', { textContent: 'Changer…', title: 'Choisir le fichier wakfu_chat.log' });
+  const change = el('button', { className: 'chip', textContent: 'Changer…', title: 'Choisir le fichier wakfu_chat.log' });
   change.onclick = () => window.meter.chooseLog();
   const logPath = status?.ok ? status.path : 'introuvable';
   panel.replaceChildren(
@@ -603,7 +639,7 @@ function renderWelcome() {
     el(
       'ul',
       { className: 'features' },
-      ...FEATURES.map(([key, text]) => el('li', {}, el('b', { textContent: key }), ` ${text}`))
+      ...FEATURES.map(([key, text]) => el('li', {}, el('b', {}, ...featureKey(key)), el('span', { textContent: text })))
     ),
     el('p', { className: 'facts', textContent: 'Jeu en français, en mode fenêtré ou plein écran fenêtré. Projet de fan, non affilié à Ankama.' }),
     setting(
@@ -640,13 +676,13 @@ function renderPicker(name) {
     openPanel('detail', name);
     render();
   };
-  const sex = el('button', { textContent: pickerSex ? '♀' : '♂', title: 'Changer le sexe du portrait' });
+  const sex = el('button', { className: 'chip', textContent: pickerSex ? '♀' : '♂', title: 'Changer le sexe du portrait' });
   sex.onclick = () => {
     pickerSex = 1 - pickerSex;
     if (chosenPortrait[name]) chosenPortrait[name] = chosenPortrait[name].slice(0, -1) + pickerSex;
     renderPicker(name);
   };
-  const auto = el('button', { textContent: 'Auto', title: 'Revenir à la détection automatique' });
+  const auto = el('button', { className: 'chip', textContent: 'Auto', title: 'Revenir à la détection automatique' });
   auto.onclick = () => choose(null);
   panel.replaceChildren(
     panelBar(`Classe de ${name}`, sex, auto),
@@ -794,10 +830,8 @@ $('minimize').onclick = () => window.meter.minimize();
 $('help').onclick = () => (panelFor?.kind === 'welcome' ? closePanel() : openPanel('welcome'));
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && panelFor) closePanel(); });
 
-// Static icons and ornaments declared in the HTML.
+// Static icons declared in the HTML.
 document.querySelectorAll('[data-icon]').forEach((b) => b.prepend(icon(b.dataset.icon)));
-const ART = { CURL, SCENERY };
-document.querySelectorAll('[data-art]').forEach((e) => { e.innerHTML = ART[e.dataset.art]; });
 
 window.meter.onCommand((command) => {
   if (command === 'click-through') toggleClickThrough();

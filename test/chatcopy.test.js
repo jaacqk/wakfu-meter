@@ -26,7 +26,17 @@ test('lists the latest players messages for the chat tab', () => {
     ]
   );
   assert.ok(list[1].id > list[0].id);
-  assert.strictEqual(c.recent(1).length, 1);
+  assert.strictEqual(c.recent(1).length, 2); // one per channel
+});
+
+test('a busy channel does not push the other channels out', () => {
+  const c = new ChatHistory();
+  c.feed('10:00:00,000 - [Commerce] Kun : vends plumes');
+  for (let i = 0; i < 300; i++) c.feed(`10:00:01,000 - [Guilde] Yami : message ${i}`);
+  const list = c.recent(40);
+  assert.strictEqual(list.filter((m) => m.channel === 'Guilde').length, 40);
+  assert.deepStrictEqual(list.filter((m) => m.channel === 'Commerce').map((m) => m.text), ['vends plumes']);
+  assert.strictEqual(list.at(-1).text, 'message 299');
 });
 
 test('fight lines do not push the players messages out', () => {

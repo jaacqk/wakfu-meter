@@ -4,7 +4,7 @@
 // the chat log and listed in the overlay's chat tab, where a click copies one.
 
 const STAMP = /^(\d{2}:\d{2}):\d{2},\d+ - \[([^\]]+)\] (.*)$/;
-const KEEP = 200; // players' messages remembered
+const KEEP = 40; // players' messages remembered per channel, so a busy one doesn't push the others out
 // Said by a player (the game's own lines can also read "Name : ...").
 const isPlayers = (msg) => !!msg.author && !/^(Information|Messages)/.test(msg.channel);
 
@@ -30,13 +30,20 @@ class ChatHistory {
     this.last = said ? { id, time, channel, author: said[1], text: said[2] } : { id, time, channel, author: null, text: rest };
     if (!isPlayers(this.last)) return false;
     this.messages.push(this.last);
-    if (this.messages.length > KEEP) this.messages.splice(0, this.messages.length - KEEP);
+    const ofChannel = this.messages.filter((msg) => msg.channel === channel);
+    if (ofChannel.length > KEEP) this.messages.splice(this.messages.indexOf(ofChannel[0]), 1);
     return true;
   }
 
-  // The last n players' messages, oldest first, each on one line.
+  // The last n players' messages of each channel, oldest first, each on one line.
   recent(n) {
-    return this.messages.slice(-n).map(({ id, time, channel, author, text }) => ({ id, time, channel, author, text: pasteable(text) }));
+    const count = {};
+    return this.messages
+      .filter((msg, i, all) => {
+        if (count[msg.channel] === undefined) count[msg.channel] = all.filter((m) => m.channel === msg.channel).length;
+        return count[msg.channel]-- <= n;
+      })
+      .map(({ id, time, channel, author, text }) => ({ id, time, channel, author, text: pasteable(text) }));
   }
 }
 

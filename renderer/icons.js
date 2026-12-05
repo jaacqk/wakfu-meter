@@ -1,7 +1,7 @@
 'use strict';
 
-// Hand-drawn SVG icons and ornaments (original artwork for this app).
-// Line icons use currentColor; ornaments are drawn in the theme's teal.
+// Hand-drawn SVG icons (original artwork for this app): monochrome line
+// icons in currentColor, on a 24 px grid.
 
 const S = (body, extra = '') =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" ${extra}>${body}</svg>`;
@@ -26,6 +26,7 @@ const ICONS = {
   help: S('<circle cx="12" cy="12" r="9"/><path d="M9.6 9.5a2.5 2.5 0 1 1 3.4 2.3c-.7.3-1 .8-1 1.5v.4M12 16.8v.2"/>'),
   close: S('<path d="M6 6l12 12M18 6L6 18"/>'),
   minimize: S('<path d="M6 17h12"/>'),
+  eye: S('<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>'),
 
   // rows
   hourglass: S('<path d="M7 3h10M7 21h10M8 3c0 5 8 5 8 9s-8 4-8 9M16 3c0 5-8 5-8 9s8 4 8 9"/>'),
@@ -50,18 +51,6 @@ const ICONS = {
   neutre: S('<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5" fill="currentColor"/>'),
   stasis: S('<path d="M12 2l8.5 5v10L12 22l-8.5-5V7z"/><path d="M12 7l4.3 2.5v5L12 17l-4.3-2.5v-5z"/>'),
 };
-
-// Decorative corner curl (bottom corners).
-const CURL = `<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
-<path d="M2 38c0-14 6-24 20-26 8-1 12 6 7 10-4 3-9 0-7-3"/><path d="M2 38c8-1 13-5 15-10" opacity=".7"/></svg>`;
-
-// Header scenery: hills, a windmill and trees, as a soft silhouette.
-const SCENERY = `<svg viewBox="0 0 200 40" preserveAspectRatio="xMaxYMax meet" fill="currentColor">
-<path d="M0 40c20-10 40-14 60-10s30 2 45-6 35-10 55-2 30 8 40 6v12z" opacity=".55"/>
-<path d="M118 40V22l3-2 3 2v18z"/><path d="M121 20l-9-6M121 20l9-7M121 20l-6 9M121 20l7 8" stroke="currentColor" stroke-width="1.6"/>
-<circle cx="150" cy="26" r="5"/><rect x="149" y="28" width="2" height="12"/>
-<circle cx="160" cy="29" r="3.6"/><rect x="159.2" y="30" width="1.6" height="10"/>
-<path d="M88 40V30l4-4 4 4v10z"/><path d="M86 31l6-6 6 6z"/></svg>`;
 
 function icon(name, cls = '') {
   const span = document.createElement('span');

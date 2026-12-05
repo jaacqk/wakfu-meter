@@ -81,7 +81,7 @@ tracker.onChallenge = (name, won, culprit) => {
 
 // Everything the overlay shows.
 // Players' messages listed in the chat tab, in their channel's colour in the game.
-const CHAT_SHOWN = 40;
+const CHAT_SHOWN = 40; // per channel
 let chatColors = {};
 function chatView() {
   return chat.recent(CHAT_SHOWN).map((m) => ({ ...m, color: chatColors[colorId(m.channel)] || null }));
