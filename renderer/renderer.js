@@ -19,7 +19,7 @@ let classes = [];
 let portraits = {};
 let stat = 'damage';
 let cumulOn = false;
-let panelFor = null; // { kind: 'detail' | 'picker' | 'welcome', name }
+let panelFor = null; // { kind: 'detail' | 'welcome', name }
 let version = '';
 let module = 'combat'; // combat | session | challenges | honour | chat
 let settingsState = { launchWithWakfu: false, hideOutOfCombat: false, hideInBackground: false };
@@ -35,8 +35,28 @@ function save(key, value) {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch {}
 }
 const hidden = new Set(load('hidden', []));
-const chosenPortrait = load('portraits', {}); // name -> portrait key, e.g. "91"
+try { localStorage.removeItem('portraits'); } catch {} // classes chosen by hand (gone: always detected)
 const seenBreed = load('breeds', {}); // name -> breed detected in a past fight
+// Colour themes (style.css holds each one's colours; here, the swatch).
+const THEMES = [
+  ['ambre', 'Ambre', '#f2b544'],
+  ['orange', 'Orange', '#f08a3c'],
+  ['rouge', 'Rouge', '#e86464'],
+  ['rose', 'Rose', '#e86aae'],
+  ['rose-gold', 'Rose-gold', '#e3a68e'],
+  ['violet', 'Violet', '#a983f5'],
+  ['bleu-fonce', 'Bleu foncé', '#6a86e6'],
+  ['bleu', 'Bleu', '#5b9cf5'],
+  ['bleu-clair', 'Bleu clair', '#8fc3e8'],
+  ['cyan', 'Cyan', '#3fc9c9'],
+  ['vert', 'Vert', '#5cc98a'],
+];
+let theme = load('theme', 'ambre');
+function applyTheme() {
+  if (theme === 'ambre') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = theme;
+}
+applyTheme();
 let opaque = load('opaque', false);
 let vertical = load('vertical', false);
 let clickThrough = load('clickThrough', false);
@@ -53,7 +73,6 @@ const compact = (v) => (v >= 1e5 ? short.format(v) : fmt.format(v));
 const dpt = (f) => (f && f.turns ? Math.round(f.damage / f.turns) : null);
 
 function portraitKey(name) {
-  if (chosenPortrait[name]) return chosenPortrait[name];
   return seenBreed[name] ? `${seenBreed[name]}0` : null;
 }
 function className(name) {
@@ -249,7 +268,7 @@ function showSections() {
   viewEl.style.width = `${Math.max(284, contentWidth)}px`;
 }
 
-// --- Detail / class picker panel (replaces the cards while open)
+// --- Detail / welcome panel (replaces the cards while open)
 function openPanel(kind, name) {
   if (!panelFor) panel.style.width = `${Math.max(kind === 'welcome' ? 280 : 180, main.offsetWidth || contentWidth)}px`;
   panelFor = { kind, name };
@@ -543,12 +562,9 @@ function turnChart(values) {
 
 function renderPanel() {
   const { kind, name } = panelFor;
-  if (kind === 'picker') return renderPicker(name);
   if (kind === 'welcome') return renderWelcome();
 
   const f = shown()?.fighters.find((x) => x.name === name);
-  const classBtn = el('button', { className: 'chip', textContent: className(name) || 'Classe', title: 'Changer la classe' });
-  classBtn.onclick = () => openPanel('picker', name);
 
   const total = f ? f[stat] : 0;
   const perTurn = stat === 'damage' ? dpt(f) : null;
@@ -570,10 +586,9 @@ function renderPanel() {
       el(
         'div',
         { className: 'detail-title' },
-        el('b', { textContent: name }),
+        el('b', {}, name, className(name) ? el('span', { className: 'detail-class', textContent: className(name) }) : ''),
         el('span', { className: 'detail-stats' }, ...stats.map(([v, what]) => el('span', {}, el('strong', { textContent: v }), what)))
       ),
-      classBtn,
       closeButton()
     ),
     turnChart(f?.byTurn?.[stat]) || '',
@@ -602,7 +617,7 @@ const FEATURES = [
   ['Barre de gauche', "modules : combat, bilan de session, challenges, tableau d'honneur, chat"],
   ['Chat', 'les derniers messages des joueurs : un clic en copie un, à coller dans le jeu'],
   ['Infligés · Reçus · Soins · Armure', 'les quatre onglets, une ligne par joueur du groupe'],
-  ['Clic sur un joueur', 'détail par sort, courbe tour par tour, DPT (dégâts par tour), choix de la classe'],
+  ['Clic sur un joueur', 'détail par sort, courbe tour par tour, DPT (dégâts par tour)'],
   ['Σ', 'cumul des combats, pratique pour tout un donjon'],
   [['clipboard'], 'copie le récapitulatif à coller sur Discord'],
   [['lock'], "clics traversants : seul l'en-tête reste cliquable"],
@@ -625,6 +640,21 @@ function renderWelcome() {
     box.onchange = () => window.meter.setSetting(key, box.checked);
     return el('label', { className: 'setting', title }, box, ` ${label}`);
   };
+  const themes = el(
+    'div',
+    { className: 'themes' },
+    el('span', { textContent: 'Thème' }),
+    ...THEMES.map(([id, label, color]) => {
+      const b = el('button', { className: `swatch${id === theme ? ' selected' : ''}`, title: label, style: `--swatch:${color}` });
+      b.onclick = () => {
+        theme = id;
+        save('theme', id);
+        applyTheme();
+        renderPanel();
+      };
+      return b;
+    })
+  );
   const change = el('button', { className: 'chip', textContent: 'Changer…', title: 'Choisir le fichier wakfu_chat.log' });
   change.onclick = () => window.meter.chooseLog();
   const logPath = status?.ok ? status.path : 'introuvable';
@@ -642,6 +672,7 @@ function renderWelcome() {
       ...FEATURES.map(([key, text]) => el('li', {}, el('b', {}, ...featureKey(key)), el('span', { textContent: text })))
     ),
     el('p', { className: 'facts', textContent: 'Jeu en français, en mode fenêtré ou plein écran fenêtré. Projet de fan, non affilié à Ankama.' }),
+    themes,
     setting(
       'launchWithWakfu',
       'Lancer automatiquement avec Wakfu',
@@ -661,42 +692,6 @@ function renderWelcome() {
       el('label', {}, hide, ' Ne plus afficher au démarrage'),
       el('span', { className: 'version', textContent: version ? `v${version}` : '' }),
       go
-    )
-  );
-}
-
-let pickerSex = 0;
-function renderPicker(name) {
-  const current = chosenPortrait[name];
-  if (current) pickerSex = Number(current.slice(-1));
-  const choose = (key) => {
-    if (key) chosenPortrait[name] = key;
-    else delete chosenPortrait[name];
-    save('portraits', chosenPortrait);
-    openPanel('detail', name);
-    render();
-  };
-  const sex = el('button', { className: 'chip', textContent: pickerSex ? '♀' : '♂', title: 'Changer le sexe du portrait' });
-  sex.onclick = () => {
-    pickerSex = 1 - pickerSex;
-    if (chosenPortrait[name]) chosenPortrait[name] = chosenPortrait[name].slice(0, -1) + pickerSex;
-    renderPicker(name);
-  };
-  const auto = el('button', { className: 'chip', textContent: 'Auto', title: 'Revenir à la détection automatique' });
-  auto.onclick = () => choose(null);
-  panel.replaceChildren(
-    panelBar(`Classe de ${name}`, sex, auto),
-    el(
-      'div',
-      { className: 'picker-grid' },
-      ...classes.map((c) => {
-        const key = `${c.id}${pickerSex}`;
-        const b = el('button', { title: c.name, className: key === current ? 'selected' : '' });
-        if (portraits[key]) b.append(el('img', { src: portraits[key], alt: c.name }));
-        else b.textContent = c.name.slice(0, 2);
-        b.onclick = () => choose(key);
-        return b;
-      })
     )
   );
 }
